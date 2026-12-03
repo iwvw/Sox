@@ -224,7 +224,10 @@ public sealed partial class InlineSearchWindow : WindowEx
         // can jump to any of them (Listary's Quick Switch list).
         RequestOpenedFolders();
 
-        if (!_shown)
+        var selfHwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var firstShow = !_shown;
+
+        if (firstShow)
         {
             _shown = true;
             try
@@ -236,11 +239,25 @@ public sealed partial class InlineSearchWindow : WindowEx
                 Log.Error("Inline: Show() failed", ex);
             }
         }
+        else
+        {
+            // Re-show WITHOUT activating. WinUIEx's Show maps with SW_SHOW, which ACTIVATES the window; on a
+            // re-show after the panel had been hidden that yanked the foreground straight back off the file
+            // dialog, so its dropdown closed the instant it opened and its buttons needed a click just to
+            // re-activate the dialog. SWP_SHOWWINDOW maps the existing window again and SWP_NOACTIVATE keeps
+            // the dialog the active window.
+            NativeMethods.SetWindowPos(
+                selfHwnd,
+                IntPtr.Zero,
+                0, 0, 0, 0,
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE
+                    | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE
+                    | NativeMethods.SWP_SHOWWINDOW);
+        }
 
         // WinUI's own Show does not always map the window on screen when it was never activated; drive
         // it through Win32 directly, and use SW_SHOWNOACTIVATE so the dialog keeps focus and the user's
         // typing is not interrupted.
-        var selfHwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         NativeMethods.ShowWindow(selfHwnd, NativeMethods.SW_SHOWNOACTIVATE);
 
         // Start with an empty query: show the open-folder list until the user types.
@@ -253,12 +270,11 @@ public sealed partial class InlineSearchWindow : WindowEx
         ShowOpenedFolders();
         Reposition();
 
-        // Take focus so typing goes straight into the box (Listary behaviour). The hook's focus filter
-        // ignores this process's own windows, so focusing the panel does not count as the dialog losing
-        // focus and will not hide it.
-        // Take the keyboard only the FIRST time this dialog summons the panel. A later re-show (the hook
-        // re-reporting the same dialog after the panel was hidden) must not steal focus again -- see
-        // _focusedDialog.
+        // Take the keyboard only the FIRST time this dialog summons the panel: taking it hands the
+        // foreground to the panel so typing goes straight into the box (Listary behaviour), and the hook's
+        // focus filter ignores this process's own windows so that does not count as the dialog losing
+        // focus. A later re-show (the hook re-reporting the same dialog after the panel was hidden) must
+        // NOT steal focus again -- see _focusedDialog.
         if (_focusedDialog != dialogHwnd)
         {
             _focusedDialog = dialogHwnd;
