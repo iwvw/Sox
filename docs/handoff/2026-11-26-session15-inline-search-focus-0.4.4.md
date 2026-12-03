@@ -43,3 +43,14 @@
 
 - `release.yml` 的测试门禁已在 0.4.3 周期补上(commit `8f45be5`),本次发布已由它把关。
 - 若后续再遇「面板与对话框争前台」类问题,优先看 `ShowForDialog` 的完整显示路径与 `HidePanel` 的触发频率。
+
+## 追加:0.4.4 → 0.4.5(抢焦点未修完)
+
+0.4.4 发布后用户反馈**仍然抢焦点**(下拉框一展开就收起)。原因:0.4.4 的守卫只挡住了显式的 `Activate()`,但显示路径本身还会走 `WinUIEx.WindowExtensions.Show(this)`,而它用 `SW_SHOW` **会激活窗口**——面板被隐藏后每次重新显示都再把前台从对话框抢走。
+
+修复:只在**首次**映射窗口时用 `WinUIEx.Show`;重新显示改用
+`SetWindowPos(..., SWP_SHOWWINDOW | SWP_NOACTIVATE)`(`NativeMethods` 补了缺失的 `SWP_SHOWWINDOW = 0x0040`),窗口重新出现但不改变活动窗口。键盘仍只在某对话框首次显示时接管。
+
+- 提交:`96bf83d`(修复)、`5ab13e9`(chore release)。
+- tag `v0.4.5`,CI 与 Release 均 success;本机已覆盖安装官方 0.4.5(`0.4.5+5ab13e9`)。
+- 教训:**排查抢焦点要连「窗口是怎么显示出来的」一起看**。`Show()`/`ShowWindow(SW_SHOW)` 会激活,`SW_SHOWNOACTIVATE` 不会;二者混在一段里时,只要前者还在,后者就白搭。
